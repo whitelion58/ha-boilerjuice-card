@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heating Oil Price</title>
+<script src="https://www.gstatic.com/charts/loader.js"></script>
+<style>
+  :root {
+    --fg: #e9edf3; --muted: #aab3c0; --line: #4aa3ff;
+    --grid: rgba(255,255,255,0.10); --btn: #2c333f; --btn-fg: #dde3ec;
+    --btn-on: #4aa3ff; --btn-on-fg: #06121f;
+  }
+  * { box-sizing: border-box; }
+  /* Solid dark panel so text/buttons stay legible on ANY dashboard theme
+     (light or dark) — the iframe is its own document and can't read the
+     parent HA theme. */
+  html, body { margin: 0; padding: 0; background: #1b2029;
+    color: var(--fg); font-family: Poppins, Roboto, system-ui, sans-serif; }
+  .wrap { padding: 10px 12px 12px; }
+  .head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .price { font-size: 30px; font-weight: 600; line-height: 1; }
+  .unit { font-size: 14px; color: var(--muted); }
+  .delta { font-size: 14px; font-weight: 600; }
+  .delta.up { color: #ff6b6b; } .delta.down { color: #51cf66; }
+  .sub { width: 100%; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    margin: 10px 0 4px; }
+  .spacer { flex: 1 1 auto; }
+  button { border: 1px solid rgba(255,255,255,0.14); border-radius: 8px;
+    padding: 6px 10px; font-size: 12.5px; font-weight: 500;
+    background: var(--btn); color: var(--btn-fg); cursor: pointer;
+    font-family: inherit; }
+  button:hover { background: #3a424f; }
+  button.on { background: var(--btn-on); color: var(--btn-on-fg);
+    border-color: var(--btn-on); font-weight: 600; }
+  .tabs button { padding: 6px 12px; }
+  #chart { width: 100%; height: 300px; }
+  .err { color: var(--muted); font-size: 13px; padding: 24px 4px; }
+  .stamp { font-size: 10px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <span class="price" id="price">--</span>
+    <span class="unit">p/L</span>
+    <span class="delta" id="delta"></span>
+    <span class="sub" id="sub"></span>
+  </div>
+
+  <div class="controls tabs" id="regions"></div>
+
+  <div class="controls">
+    <span id="ranges"></span>
+    <span class="spacer"></span>
+    <button id="vatBtn" title="Toggle 5% VAT">ex VAT</button>
+  </div>
+
+  <div id="chart"></div>
+  <div class="stamp" id="stamp"></div>
+</div>
+
+<script>
+const RANGES = [
+  ["1w", 7], ["1m", 30], ["2m", 60], ["3m", 90], ["6m", 180],
+  ["9m", 270], ["1y", 365], ["2y", 730], ["3y", 1095], ["4y", 1460],
+];
+const REGION_ORDER = ["uk", "england", "wales", "scotland", "nireland"];
+
+let DATA = null, region = "uk", days = 270, incVat = false, chart = null;
+
+function fmt(n) { return n.toFixed(2); }
+
+function buildButtons() {
+  const rWrap = document.getElementById("regions");
+  REGION_ORDER.forEach(key => {
+    const s = DATA.series[key]; if (!s) return;
+    const b = document.createElement("button");
+    b.textContent = s.label.replace("UK Average", "UK").replace("Northern Ireland", "N. Ireland");
+    b.onclick = () => { region = key; render(); };
+    b.dataset.region = key;
+    rWrap.appendChild(b);
+  });
+  const rng = document.getElementById("ranges");
+  RANGES.forEach(([lab, d]) => {
+    const b = document.createElement("button");
+    b.textContent = lab; b.onclick = () => { days = d; render(); };
+    b.dataset.days = d; rng.appendChild(b);
+  });
+  document.getElementById("vatBtn").onclick = () => { incVat = !incVat; render(); };
+}
+
+function windowed() {
+  const rows = DATA.series[region].rows;
+  const sliced = days >= rows.length ? rows.slice() : rows.slice(rows.length - days);
+  const mult = incVat ? 1.05 : 1;
+  return sliced.map(([d, v]) => [new Date(d), Math.round(v * mult * 100) / 100]);
+}
+
+function drawChart(points) {
+  const dt = new google.visualization.DataTable();
+  dt.addColumn("date", "Date");
+  dt.addColumn("number", "Price");
+  dt.addRows(points);
+  const opts = {
+    backgroundColor: "transparent",
+    chartArea: { left: 44, top: 12, right: 14, bottom: 28, width: "100%", height: "100%" },
+    legend: "none",
+    colors: ["#4aa3ff"],
+    lineWidth: 2,
+    hAxis: { textStyle: { color: "#9aa4b2", fontSize: 10 },
+             gridlines: { color: "transparent" }, format: "MMM ''yy" },
+    vAxis: { textStyle: { color: "#9aa4b2", fontSize: 10 },
+             gridlines: { color: "rgba(255,255,255,0.08)" },
+             baselineColor: "rgba(255,255,255,0.18)", format: "#'p'" },
+    tooltip: { isHtml: false },
+    focusTarget: "category",
+    curveType: "none",
+  };
+  if (!chart) chart = new google.visualization.LineChart(document.getElementById("chart"));
+  chart.draw(dt, opts);
+}
+
+function render() {
+  if (!DATA) return;
+  document.querySelectorAll("#regions button").forEach(b =>
+    b.classList.toggle("on", b.dataset.region === region));
+  document.querySelectorAll("#ranges button").forEach(b =>
+    b.classList.toggle("on", +b.dataset.days === days));
+  const vb = document.getElementById("vatBtn");
+  vb.textContent = incVat ? "inc VAT" : "ex VAT";
+  vb.classList.toggle("on", incVat);
+
+  const pts = windowed();
+  const first = pts[0][1], last = pts[pts.length - 1][1];
+  const diff = last - first, pct = first ? (diff / first * 100) : 0;
+  document.getElementById("price").textContent = fmt(last);
+  const dEl = document.getElementById("delta");
+  dEl.textContent = (diff >= 0 ? "▲ +" : "▼ ") + fmt(diff) + "p (" +
+    (diff >= 0 ? "+" : "") + pct.toFixed(1) + "%)";
+  dEl.className = "delta " + (diff >= 0 ? "up" : "down");
+  const lab = RANGES.find(r => r[1] === days)?.[0] || days + "d";
+  document.getElementById("sub").textContent =
+    DATA.series[region].label + " · 1,000 L · " + (incVat ? "inc" : "ex") +
+    " VAT · change over " + lab;
+  drawChart(pts);
+}
+
+function boot() {
+  fetch("data.json?_=" + Date.now())
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => {
+      DATA = d;
+      buildButtons();
+      google.charts.load("current", { packages: ["corechart"] });
+      google.charts.setOnLoadCallback(() => {
+        document.getElementById("stamp").textContent =
+          "Source: BoilerJuice · updated " + (d.updated || "").replace("T", " ").slice(0, 16);
+        render();
+      });
+    })
+    .catch(e => {
+      document.getElementById("chart").innerHTML =
+        '<div class="err">Price data unavailable (' + e + '). ' +
+        'The daily fetcher writes data.json — check the BoilerJuice fetch automation.</div>';
+    });
+}
+
+let rt;
+window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+boot();
+</script>
+</body>
+</html>

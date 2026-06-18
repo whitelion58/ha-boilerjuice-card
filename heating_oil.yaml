@@ -1,0 +1,27 @@
+# Heating oil price (BoilerJuice) — feeds the chart on the Heating dashboard.
+# fetch.py pulls the daily price history for UK + 4 regions into
+# /config/www/heating-oil/data.json (served at /local/heating-oil/).
+# The chart (www/heating-oil/chart.html) is embedded via an iframe card.
+
+shell_command:
+  fetch_heating_oil: "python3 /config/www/heating-oil/fetch.py"
+
+# Current UK price as an HA entity (handy for tiles / price-drop alerts).
+# Reads the already-fetched JSON file, so it makes no network call itself.
+command_line:
+  - sensor:
+      name: Heating Oil Price
+      unique_id: heating_oil_price_uk
+      command: >-
+        python3 -c "import json;d=json.load(open('/config/www/heating-oil/data.json'));import sys;sys.stdout.write(json.dumps({**d['current'],'updated':d['updated']}))"
+      value_template: "{{ value_json.uk }}"
+      unit_of_measurement: "p/L"
+      state_class: measurement
+      icon: mdi:oil
+      scan_interval: 3600
+      json_attributes:
+        - england
+        - wales
+        - scotland
+        - nireland
+        - updated
